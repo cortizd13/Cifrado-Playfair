@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Caso práctico — Cifrado Playfair</title>
+<style>
+:root{--bg:#0b1020;--panel:#121a2e;--panel2:#18233b;--text:#eef2ff;--muted:#a9b6d0;--accent:#78a9ff;--accent2:#65e0c2;--border:#2b3855}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#172749 0,#0b1020 55%);color:var(--text);font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif}
+main{max-width:1000px;margin:auto;padding:28px 18px 60px}.hero{padding:28px;border:1px solid var(--border);background:linear-gradient(135deg,#172749,#121a2e);border-radius:20px}
+h1{line-height:1.2;margin:0 0 12px;font-size:clamp(1.8rem,4vw,3rem)}h2{margin-top:32px}p{color:var(--muted)}.tag{display:inline-block;color:#06131d;background:var(--accent2);font-weight:800;padding:4px 12px;border-radius:999px;font-size:.8rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}.card{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:20px}.full{grid-column:1/-1}
+label{display:block;font-weight:700;margin:8px 0 5px}input,textarea,button{font:inherit}input,textarea{width:100%;background:#0b1020;color:var(--text);border:1px solid var(--border);padding:11px 12px;border-radius:10px}textarea{min-height:90px;resize:vertical}
+button{border:0;border-radius:10px;background:var(--accent);color:#071225;font-weight:800;padding:11px 16px;cursor:pointer;margin:10px 8px 0 0}button:hover{filter:brightness(1.08)}.secondary{background:var(--accent2)}.matrix{display:grid;grid-template-columns:repeat(5,minmax(40px,68px));gap:8px;justify-content:center;margin:16px 0}.cell{aspect-ratio:1;display:flex;align-items:center;justify-content:center;background:var(--panel2);border:1px solid var(--border);border-radius:12px;font-size:1.35rem;font-weight:800}.cell.highlight{background:#284c81;border-color:var(--accent);box-shadow:0 0 0 2px #78a9ff44}
+.output{overflow-wrap:anywhere;font-weight:800;letter-spacing:.12em;color:var(--accent2);font-size:1.1rem}.step{padding:12px;border-left:3px solid var(--accent);background:var(--panel2);border-radius:8px;margin:9px 0;color:var(--text)}.small{font-size:.92rem}.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}.note{background:#202b46;border-radius:12px;padding:14px}.warning{color:#ffd78a}.footer{margin-top:35px;text-align:center;color:var(--muted);font-size:.9rem}
+@media(max-width:720px){.grid{grid-template-columns:1fr}.full{grid-column:auto}.card{padding:16px}}
+</style>
+</head>
+<body><main>
+<section class="hero"><span class="tag">CASO PRÁCTICO INTERACTIVO</span>
+<h1>Cifrado de Playfair</h1>
+<p>Construye una matriz de 5 × 5 a partir de una palabra clave y observa cómo se cifra y descifra un mensaje usando pares de letras (dígrafos).</p></section>
+<div class="grid">
+<section class="card">
+<h2 style="margin-top:0">1. Datos de entrada</h2>
+<label for="key">Palabra clave</label><input id="key" value="MONARCHY" maxlength="40">
+<label for="message">Mensaje original</label><textarea id="message">HOLA MUNDO</textarea>
+<button onclick="runCipher()">Cifrar mensaje</button><button class="secondary" onclick="runDecrypt()">Descifrar resultado</button>
+<p class="small warning">Se eliminan espacios y signos, se convierten las letras a mayúsculas y se unifican I/J. Se inserta X cuando hace falta separar letras repetidas o completar un dígrafo.</p>
+</section>
+<section class="card"><h2 style="margin-top:0">2. Matriz 5 × 5</h2><div id="matrix" class="matrix" aria-label="Matriz Playfair"></div><p class="small">El alfabeto usado contiene 25 letras; I y J comparten casilla.</p></section>
+<section class="card full"><h2 style="margin-top:0">3. Preparación del mensaje</h2><div id="prepared" class="output">—</div><div id="prepsteps"></div></section>
+<section class="card full"><h2 style="margin-top:0">4. Proceso de cifrado</h2><div id="cipher" class="output">—</div><div id="steps"></div></section>
+<section class="card full"><h2 style="margin-top:0">5. Descifrado</h2><div id="decrypted" class="output">—</div><div id="decryptsteps"></div><p class="note small">El texto recuperado puede conservar X de relleno. En el ejemplo, la interpretación del texto descifrado permite recuperar el mensaje original: <b>HOLA MUNDO</b>.</p></section>
+<section class="card full"><h2 style="margin-top:0">Reglas de Playfair</h2>
+<div class="step"><b>Misma fila:</b> cada letra se sustituye por la letra que está a su derecha. Para descifrar, se mueve a la izquierda. Se usa el extremo opuesto si se llega al borde.</div>
+<div class="step"><b>Misma columna:</b> cada letra se sustituye por la que está debajo. Para descifrar, se mueve hacia arriba. Se usa el extremo opuesto si se llega al borde.</div>
+<div class="step"><b>Rectángulo:</b> si las letras no están en la misma fila ni columna, se sustituyen por las letras que están en la misma fila y en la columna de la otra letra (las esquinas opuestas del rectángulo).</div>
+</section>
+</div><div class="footer">Demostración académica del cifrado clásico Playfair · 5 × 5 · I/J unificadas</div>
+</main>
+<script>
+const alphabet="ABCDEFGHIKLMNOPQRSTUVWXYZ";
+let currentPairs=[];
+function clean(s){return s.toUpperCase().replace(/J/g,"I").replace(/[^A-Z]/g,"")}
+function buildMatrix(key){
+ let chars=clean(key)+alphabet, seen=new Set(), arr=[];
+ for(const c of chars){if(alphabet.includes(c)&&!seen.has(c)){seen.add(c);arr.push(c)}}
+ return arr.slice(0,25);
+}
+function matrixHtml(arr){document.getElementById("matrix").innerHTML=arr.map(c=>`<div class="cell" id="cell-${c}">${c}</div>`).join("")}
+function prep(text){
+ let s=clean(text), pairs=[], notes=[], i=0;
+ while(i<s.length){
+  let a=s[i], b=s[i+1];
+  if(!b){pairs.push(a+"X");notes.push(`${a} es la última letra; se completa con X → ${a}X.`);i++}
+  else if(a===b){pairs.push(a+"X");notes.push(`Las letras ${a}${b} se repiten en el mismo dígrafo; se inserta X → ${a}X y se procesa la segunda ${b} después.`);i++}
+  else {pairs.push(a+b);i+=2}
+ }
+ return {pairs,notes};
+}
+function positions(m){let p={};m.forEach((c,i)=>p[c]=[Math.floor(i/5),i%5]);return p}
+function transform(pair,m,mode){
+ const p=positions(m), [a,b]=pair, [r1,c1]=p[a], [r2,c2]=p[b], delta=mode==="enc"?1:-1;
+ if(r1===r2){return m[r1*5+((c1+delta+5)%5)]+m[r2*5+((c2+delta+5)%5)]}
+ if(c1===c2){return m[((r1+delta+5)%5)*5+c1]+m[((r2+delta+5)%5)*5+c2]}
+ return m[r1*5+c2]+m[r2*5+c1];
+}
+function explain(pair,result,m,mode){
+ const p=positions(m), [a,b]=pair, [r1,c1]=p[a], [r2,c2]=p[b];
+ const label=mode==="enc"?"cifrado":"descifrado";
+ let rule;
+ if(r1===r2)rule=`misma fila ${r1+1}; ${mode==="enc"?"desplazamiento a la derecha":"desplazamiento a la izquierda"} (con wrap-around)`;
+ else if(c1===c2)rule=`misma columna ${c1+1}; ${mode==="enc"?"desplazamiento hacia abajo":"desplazamiento hacia arriba"} (con wrap-around)`;
+ else rule="rectángulo: se intercambian las columnas";
+ return `<div class="step"><b>${pair} → ${result}</b>: ${label} mediante ${rule}.</div>`;
+}
+function runCipher(){
+ const m=buildMatrix(document.getElementById("key").value), text=document.getElementById("message").value, {pairs,notes}=prep(text);
+ matrixHtml(m);document.getElementById("prepared").textContent=pairs.join(" ");document.getElementById("prepsteps").innerHTML=notes.map(n=>`<div class="step">${n}</div>`).join("")||`<div class="step">Mensaje dividido en dígrafos.</div>`;
+ let out=[], ex=[];for(const pair of pairs){let result=transform(pair,m,"enc");out.push(result);ex.push(explain(pair,result,m,"enc"))}
+ currentPairs=out;document.getElementById("cipher").textContent=out.join(" ");document.getElementById("steps").innerHTML=ex.join("");
+ document.getElementById("decrypted").textContent="—";document.getElementById("decryptsteps").innerHTML="";
+}
+function runDecrypt(){
+ if(!currentPairs.length)runCipher();
+ const m=buildMatrix(document.getElementById("key").value);matrixHtml(m);
+ let out=[], ex=[];for(const pair of currentPairs){let result=transform(pair,m,"dec");out.push(result);ex.push(explain(pair,result,m,"dec"))}
+ document.getElementById("decrypted").textContent=out.join(" ");document.getElementById("decryptsteps").innerHTML=ex.join("");
+}
+runCipher();
+</script></body></html>
